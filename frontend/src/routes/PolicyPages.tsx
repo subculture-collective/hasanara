@@ -41,8 +41,8 @@ export function PrivacyPage() {
         open, including search terms in the address; where you came from; your IP address and
         approximate location; your browser and device; what you click and copy; which form fields
         you use; and page speed and errors. It also records a replay of your visit: what the page
-        showed and how you moved, scrolled, and clicked. Text you type into a field is hidden in
-        the replay.
+        showed and how you moved, scrolled, and clicked. Text you type into a field is hidden in the
+        replay.
       </p>
       <p>
         Rybbit sets no cookies. We do not sell these records or share them with advertisers. Visits
@@ -63,9 +63,9 @@ export function PrivacyPage() {
       </p>
       <h2>Your choices</h2>
       <p>
-        You can browse without an account, revoke sessions, unlink supported identity providers, and delete
-        your archive account from the account page. Payment records may be retained where required
-        for accounting, fraud prevention, or legal compliance.
+        You can browse without an account, revoke sessions, unlink supported identity providers, and
+        delete your archive account from the account page. Payment records may be retained where
+        required for accounting, fraud prevention, or legal compliance.
       </p>
       <p>
         Questions about this policy can be raised through the operator listed on the{' '}
