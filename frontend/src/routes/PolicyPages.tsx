@@ -28,12 +28,20 @@ function PolicyPage({
 
 export function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="Project policy" title="Privacy" updated="September 1, 2026">
+    <PolicyPage eyebrow="Project policy" title="Privacy" updated="December 11, 2026">
       <h2>What works without an account</h2>
       <p>
         You can search, browse transcripts, open timelines, and follow source links without signing
-        in. The archive records limited operational logs and aggregate usage events needed to
-        secure, maintain, and improve the service.
+        in. The archive keeps operational logs to secure and maintain the service, and records
+        visits as described below.
+      </p>
+      <h2>Visit records</h2>
+      <p>
+        We use self-hosted analytics to understand how people use this site. It records pages
+        viewed, including search terms in the address; clicks; copied text; form activity;
+        approximate location; device details; and session replays, with typed text hidden. Replays
+        are kept for 30 days and other records indefinitely. We do not sell this data. We do not
+        respond to Do Not Track or similar signals.
       </p>
       <h2>Accounts and saved material</h2>
       <p>
@@ -50,9 +58,9 @@ export function PrivacyPage() {
       </p>
       <h2>Your choices</h2>
       <p>
-        You can browse anonymously, revoke sessions, unlink supported identity providers, and delete
-        your archive account from the account page. Payment records may be retained where required
-        for accounting, fraud prevention, or legal compliance.
+        You can browse without an account, revoke sessions, unlink supported identity providers, and
+        delete your archive account from the account page. Payment records may be retained where
+        required for accounting, fraud prevention, or legal compliance.
       </p>
       <p>
         Questions about this policy can be raised through the operator listed on the{' '}
