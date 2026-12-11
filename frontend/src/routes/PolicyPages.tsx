@@ -37,16 +37,11 @@ export function PrivacyPage() {
       </p>
       <h2>Visit records</h2>
       <p>
-        We record visits with Rybbit, an analytics tool we host ourselves. It records the pages you
-        open, including search terms in the address; where you came from; your IP address and
-        approximate location; your browser and device; what you click and copy; which form fields
-        you use; and page speed and errors. It also records a replay of your visit: what the page
-        showed and how you moved, scrolled, and clicked. Text you type into a field is hidden in the
-        replay.
-      </p>
-      <p>
-        Rybbit sets no cookies. We do not sell these records or share them with advertisers. Visits
-        are recorded even if your browser sends a Do Not Track or Global Privacy Control signal.
+        We use self-hosted analytics to understand how people use this site. It records pages
+        viewed, including search terms in the address; clicks; copied text; form activity;
+        approximate location; device details; and session replays, with typed text hidden. Replays
+        are kept for 30 days and other records indefinitely. We do not sell this data. We do not
+        respond to Do Not Track or similar signals.
       </p>
       <h2>Accounts and saved material</h2>
       <p>
