@@ -28,12 +28,25 @@ function PolicyPage({
 
 export function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="Project policy" title="Privacy" updated="September 1, 2026">
+    <PolicyPage eyebrow="Project policy" title="Privacy" updated="December 11, 2026">
       <h2>What works without an account</h2>
       <p>
         You can search, browse transcripts, open timelines, and follow source links without signing
-        in. The archive records limited operational logs and aggregate usage events needed to
-        secure, maintain, and improve the service.
+        in. The archive keeps operational logs to secure and maintain the service, and records
+        visits as described below.
+      </p>
+      <h2>Visit records</h2>
+      <p>
+        We record visits with Rybbit, an analytics tool we host ourselves. It records the pages you
+        open, including search terms in the address; where you came from; your IP address and
+        approximate location; your browser and device; what you click and copy; which form fields
+        you use; and page speed and errors. It also records a replay of your visit: what the page
+        showed and how you moved, scrolled, and clicked. Text you type into a field is hidden in
+        the replay.
+      </p>
+      <p>
+        Rybbit sets no cookies. We do not sell these records or share them with advertisers. Visits
+        are recorded even if your browser sends a Do Not Track or Global Privacy Control signal.
       </p>
       <h2>Accounts and saved material</h2>
       <p>
@@ -50,7 +63,7 @@ export function PrivacyPage() {
       </p>
       <h2>Your choices</h2>
       <p>
-        You can browse anonymously, revoke sessions, unlink supported identity providers, and delete
+        You can browse without an account, revoke sessions, unlink supported identity providers, and delete
         your archive account from the account page. Payment records may be retained where required
         for accounting, fraud prevention, or legal compliance.
       </p>
