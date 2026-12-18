@@ -20,6 +20,12 @@ Keep the paid queue paused and leave free routes unset during rollout. The new p
 
 This core revision also gives each database backup upload a five-minute limit ([Rekolekt #39](https://github.com/subculture-collective/rekolekt/pull/39)). That setting takes effect when the database container is recreated. `deploy-api` does not touch the database; plan that restart separately.
 
+## Subject connections release
+
+[Rekolekt #40](https://github.com/subculture-collective/rekolekt/pull/40) moves related subjects out of the recording query. [Release run 24867](https://git.subcult.tv/subculture-collective/rekolekt/actions/runs/24867) built and signed the API image from `5d199b85638cb3d48ea83b44fe31fa7543acc445` and verified the reused images. The [release evidence ZIP](https://git.subcult.tv/subculture-collective/rekolekt/actions/runs/24867/artifacts/selective-backend-release-api) has SHA-256 `5ad89ebf350c8c4cb4e0c0915fa1760a77b02252b400cc737c7425d9864276a3`.
+
+Run the migration before switching the API and the archive intelligence refresher. Check the six-recording request used by the subject panel, `/api/archive/entities/new-york?limit=6&offset=0&include_related=false`, as well as the default API response. The enrichment queue uses unchanged code and does not require replacement for this release.
+
 ## Activation on Almaz
 
 1. Record the previous deployment revision, service images and queue pause state. Update the clean deployment checkout and its core submodule together. Set only `HASANARA_API_IMAGE` to the new digest from [the manifest](../release-images.json) and run `bin/compose-prod preflight`.
