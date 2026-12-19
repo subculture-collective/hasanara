@@ -4,12 +4,11 @@ name: Deployment validation
 # (.github/workflows/mirror-ci.yml); its result is reported back to Gitea as
 # "GitHub CI / Mirror CI gate". This workflow verifies, publishes and deploys main.
 on:
+  # Even a docs merge can supersede an in-flight deployment. The planner
+  # skips web work when the published frontend is already current.
   push:
     branches:
       - main
-    paths-ignore:
-      - 'docs/**'
-      - '*.md'
   workflow_dispatch:
 
 permissions:
@@ -160,7 +159,10 @@ jobs:
     if: >-
       always() && needs.contract.result == 'success' &&
       needs.contract.outputs.publish == 'true' && needs.validate.result == 'success'
-    runs-on: switchyard-production
+    # Almaz's runner (almaz-docker-01) sits beside Gitea, so the push below can
+    # reach the registry directly. It lost the switchyard-production label when
+    # Switchyard was retired on 2026-11-14 and now advertises only almaz.
+    runs-on: almaz
     timeout-minutes: 45
     steps:
       - name: Authorize publishing
@@ -222,12 +224,20 @@ jobs:
             memory-swap=4g
       - name: Build the web image
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        env:
+          # Provenance metadata, the build summary and the build record carry the
+          # push event payload, including committer e-mail addresses; keep them out
+          # of the log. The image is loaded, then pushed and signed below.
+          BUILDX_METADATA_PROVENANCE: disabled
+          DOCKER_BUILD_SUMMARY: false
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           context: .
           file: frontend/Dockerfile
           platforms: linux/amd64
           load: true
           push: false
+          provenance: false
           tags: ${{ steps.target.outputs.image }}:${{ steps.target.outputs.tag }}
           build-args: |
             GIT_COMMIT=${{ gitea.sha }}
