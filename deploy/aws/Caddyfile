@@ -1,0 +1,35 @@
+{
+	auto_https off
+	admin off
+	servers {
+		# Only the tunnel may supply the visitor address.
+		trusted_proxies static 172.28.0.11/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+# Plain HTTP: Cloudflare terminates TLS and the tunnel encrypts the rest.
+:80 {
+	route {
+		import /etc/caddy/crawl-controls.caddy
+		handle_path /api/* {
+			reverse_proxy hasanara-api:8000 {
+				# Without this the API sees the tunnel's address and makes all
+				# visitors share one rate limit.
+				header_up X-Forwarded-For {client_ip}
+			}
+		}
+		handle {
+			# Pages go through the analytics proxy, or straight to the web container if it is down.
+			reverse_proxy 172.28.0.12:8080 hasanara-web:80 {
+				lb_policy first
+				lb_try_duration 5s
+				fail_duration 30s
+				# A stopped container must fail fast enough to try the next one.
+				transport http {
+					dial_timeout 1s
+				}
+			}
+		}
+	}
+}

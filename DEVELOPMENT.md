@@ -15,6 +15,8 @@ This repository builds and deploys [HasanAra](https://hasanara.tv), a searchable
 | `release-images.json` | The deployed core release manifest, copied unchanged when a core release is adopted. Backend images come from here |
 | `web-image.json` | HasanAra's web image: digest, source commit and `frontend/` tree. Written by the web image workflow |
 | `bin/compose-prod` | Runs the core's guarded production helper for this directory; `web-preflight`, `deploy-web` and `web` manage the web project |
+| `bin/compose-aws`, `deploy/aws/` | Prepared [AWS split hosting](docs/aws-hosting.md): site and database on EC2, GPU worker on Almaz. Not deployed |
+| `deploy/offsite-backup/` | Hourly copy of the database backups from Almaz to Cloudflare R2. See [off-site backups](docs/offsite-backups.md) |
 | `scripts/operational-alerts.py` | [Operator email alerts](docs/operational-email.md) for availability and recovery |
 | `scripts/validate.py` | Validates the profile, overlay and web project against the pinned core without secrets |
 
@@ -46,6 +48,8 @@ The app reads the brand profile from `/api/site` at runtime. When the container 
 
 Pull request CI (`.github/workflows/mirror-ci.yml`, on the GitHub copy) builds the image and smoke-tests it with `scripts/web_image_smoke.sh`. A merge to `main` that changes `frontend/` runs the gated publisher in `.gitea/workflows/validate.yaml`: it builds, scans, pushes `git.subcult.tv/subculture-collective/hasanara-web:web-<commit>`, signs the digest with this repository's Cosign key, attests provenance and SBOM, and uploads `web-image.json`.
 
+Every mirrored push to `main` runs the deployment planner, including documentation changes. A newer merge can supersede an image before it activates. Before skipping publication, the planner checks the [live revision](https://hasanara.tv/build-info.json) for outstanding web changes and includes them in the latest run. If it cannot establish that revision, the check fails visibly.
+
 After successful publication, the deployment job pulls that exact digest and sends it to Almaz through the app-specific forced-command SSH receiver from the private `subculture-collective/fleet-deploy` repository. Its host profile selects only the existing `hasanara-web` container and retains its runtime settings, brand mounts, port, and network. The receiver refuses stale main revisions, verifies the public `/build-info.json` against the image, and restores the previous image if activation or readiness fails. Backend services and data keep their separate release procedure. PRs cannot activate production.
 
 The homelab operator owns the `HOMELAB_DEPLOY_KEY` and pinned `HOMELAB_KNOWN_HOSTS` secrets; the initial key rotation deadline is 2027-02-03. Register and test the receiver and secrets before merging the pipeline. Private host receipts retain the receiver revision, key fingerprint, previous image IDs, and exact rollback commands. Keep those release files and images for recovery, and inspect subsequent deployments before using a recorded rollback.
@@ -59,6 +63,23 @@ python3 scripts/web_manifest.py record git.subcult.tv/subculture-collective/hasa
 The deploy checks refuse a `web-image.json` whose `frontend_tree` differs from the checked-out `frontend/`.
 
 The [clip export flow](docs/clip-exports.md) requires an enabled Rekolekt clip worker; the web app starts downloads automatically and saves ranges independently of cached media. Completed exports also offer the producer's versioned provenance/caption JSON and a manual handoff to clpr's reviewed draft importer. The same guide records the required frontend checks and generated-fixture qualification.
+
+### Refresh the Explore trends index
+
+Trends loads [a dated snapshot](frontend/data/explore.json) only when a reader opens that view. Discover and Then & now still query the live API. Refresh the snapshot after a month closes, after a transcript backfill, or when a recording or chapter is withdrawn. The web build never connects to the archive database.
+
+From the repository root, run the [read-only export](frontend/scripts/explore-index.sql) against the HasanAra archive using a configured PostgreSQL connection. Review the diff and ship the snapshot with the web frontend.
+
+```sh
+psql -XAtq -v ON_ERROR_STOP=1 -f frontend/scripts/explore-index.sql > frontend/data/explore.json.new &&
+  jq -e 'type == "array" and length > 0' frontend/data/explore.json.new &&
+  mv frontend/data/explore.json.new frontend/data/explore.json
+npm --prefix frontend run test -- --run src/tests/exploreTrends.test.ts
+```
+
+The export uses dated recordings with transcripts and known durations through the last complete UTC month. It filters published topic mentions to whole terms, then counts distinct recording minutes by segment start time. Repeated words and overlapping captions in the same minute count once. The denominator includes all eligible recorded hours, including recordings without a match. Gaps in coverage stay absent. A citation points to the first match in the most densely matched ten-minute block for that month. Chapter titles come from published chapters. No transcript text goes into the snapshot.
+
+[Curated collections](frontend/src/features/archive/exploreCollections.ts) are edited separately. Check each pick against the source transcript and the Watch timestamp before publishing. Descriptions are editorial summaries.
 
 ## Social card
 
@@ -99,6 +120,23 @@ The validator renders the full production Compose model with inert values and ap
 For the first backend-only release, follow [the prepared adoption steps](docs/backend-only-core-adoption.md) instead: they keep the stopped Almaz worker stopped and replace the October 3 incident API image.
 
 The core preflight fails unless both trees are clean, the core checkout matches the manifest's `source_commit`, and every rendered image matches the manifest. It covers the `hasanara` project only; the web container is outside it. See the core [client branding guide](core/docs/deployment/client-branding.md#production-deployment-layout) for the layout contract, and [the Almaz cutover runbook](docs/almaz-cutover.md) for moving the running installation to this layout.
+
+## Search index maintenance
+
+On HasanAra, PostgreSQL flushes pending updates to the two main full-text indexes at 512 KiB. This limits how much extra data each search reads during transcript backfills. The tradeoff is more frequent index writes. After recreating either index, restore its setting in the archive database.
+
+```sql
+ALTER INDEX segments_text_tsv_idx SET (gin_pending_list_limit = 512);
+ALTER INDEX youtube_segments_caption_only_tsv_idx SET (gin_pending_list_limit = 512);
+```
+
+To return to the database default, use `RESET (gin_pending_list_limit)` in place of each `SET` clause.
+
+## Search under host load
+
+The client overlay gives PostgreSQL and the API 4096 CPU shares each. Shares affect scheduling only when processes compete for CPU. The memory ceilings are 16 GiB for PostgreSQL and 8 GiB for the API, more than twice their observed peaks on Almaz when these limits were set. Each combined memory and swap limit matches its memory ceiling so the kernel cannot swap out more pages. Pages already in swap return as the services access them.
+
+Check each container's `memory.current`, `memory.peak` and `memory.events` under its cgroup after a large backfill or a change to database concurrency. Hitting a ceiling can cause an out-of-memory kill. To raise a ceiling without restarting, change both limits together with `docker update --memory` and `--memory-swap`, then match them in the overlay. To restore host defaults, remove the three resource settings from each service and recreate those services in a maintenance window.
 
 ## Deploy the web image
 
