@@ -9,6 +9,8 @@ import { AuthProvider, queryClient, ThemeProvider } from './services';
 import { NotFoundPage, PageSuspense as Page, RouteErrorPage } from './routes/RouteStates';
 import RootErrorBoundary from './components/RootErrorBoundary';
 import { registerWebVitals } from './services/webVitals';
+import { readFilters } from './features/search/filters';
+import { searchOptions } from './features/search/useArchiveSearch';
 
 registerWebVitals();
 
@@ -37,6 +39,7 @@ const AdminEvents = lazy(() => import('./routes/admin/AdminEvents'));
 const AdminArchivePeriods = lazy(() => import('./routes/admin/AdminArchivePeriods'));
 const AdminUsers = lazy(() => import('./routes/admin/AdminUsers'));
 const AdminVideoMetadata = lazy(() => import('./routes/admin/AdminVideoMetadata'));
+const AdminIntelligence = lazy(() => import('./routes/admin/AdminIntelligence'));
 const AdminLabelIntelligence = lazy(() => import('./routes/admin/AdminLabelIntelligence'));
 const AdminChapterReview = lazy(() => import('./routes/admin/AdminChapterReview'));
 
@@ -64,6 +67,13 @@ const router = createBrowserRouter([
       },
       {
         path: 'search',
+        loader: ({ request }) => {
+          // Fetch alongside the lazy route. The page observes the same query
+          // and owns its loading, cancellation and error states.
+          const filters = readFilters(new URL(request.url).searchParams);
+          if (filters.q.trim()) void queryClient.prefetchInfiniteQuery(searchOptions(filters));
+          return null;
+        },
         element: (
           <Page>
             <SearchPage />
@@ -220,6 +230,14 @@ const router = createBrowserRouter([
             element: (
               <Page>
                 <AdminVideoMetadata />
+              </Page>
+            ),
+          },
+          {
+            path: 'intelligence',
+            element: (
+              <Page>
+                <AdminIntelligence />
               </Page>
             ),
           },

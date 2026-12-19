@@ -314,8 +314,8 @@ export const api = {
       })
       .json<TranscriptResponse>();
   },
-  async getVideoChapters(videoId: string) {
-    return http.get(`videos/${videoId}/chapters`).json<VideoChaptersResponse>();
+  async getVideoChapters(videoId: string, signal?: AbortSignal) {
+    return http.get(`videos/${videoId}/chapters`, { signal }).json<VideoChaptersResponse>();
   },
   async getVideo(videoId: string) {
     return http.get(`videos/${videoId}`).json<VideoInfo>();
@@ -354,10 +354,12 @@ export const api = {
     kind: 'topics' | 'moments',
     limit = 12,
     cursor?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    query?: string
   ) {
     const searchParams = new URLSearchParams({ kind, limit: String(limit) });
     if (cursor) searchParams.set('cursor', cursor);
+    if (query) searchParams.set('q', query);
     return http.get('archive/discovery', { searchParams, signal }).json<ArchiveDiscoveryResponse>();
   },
 };
