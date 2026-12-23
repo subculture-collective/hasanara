@@ -610,6 +610,40 @@ describe('VideoPage', () => {
     expect(playerMocks.seekTo).toHaveBeenCalledWith(18, { play: true });
   });
 
+  it('plays on from a search result once, without moving to the next match', async () => {
+    mockAuth();
+    mockEpisode({
+      video_id: 'video-1',
+      segments: [
+        { start_ms: 12_000, end_ms: 18_000, text: 'First match.' },
+        { start_ms: 60_000, end_ms: 66_000, text: 'Second match.' },
+        { start_ms: 90_000, end_ms: 96_000, text: 'Third match.' },
+      ],
+    });
+    vi.spyOn(api, 'search').mockResolvedValue({
+      hits: [12_000, 60_000, 90_000].map((start_ms) => ({
+        video_id: 'video-1',
+        start_ms,
+        snippet: 'Match',
+        highlights: [],
+      })),
+    } as never);
+    renderVideo('/v/video-1?t=60&q=match&play=moment');
+
+    // The match controls start from the result that was opened.
+    expect(await screen.findByText('2 / 3')).toBeInTheDocument();
+    vi.useFakeTimers();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    // A new layout mounts a new player, which must not start playing again.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Watch' })[0]);
+    expect(playerMocks.seekTo.mock.calls).toEqual([[60, { play: true }]]);
+    expect(
+      screen.getByRole('button', { name: 'Play all matching transcript moments' })
+    ).toHaveTextContent('Play matches');
+  });
+
   it('plays the chosen passage instead of returning to the search link that opened the page', async () => {
     mockAuth();
     mockEpisode({

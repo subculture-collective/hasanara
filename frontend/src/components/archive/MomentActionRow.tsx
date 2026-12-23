@@ -2,7 +2,7 @@ import { buildPassageLink } from '../../features/passages/range';
 import { Link } from 'react-router-dom';
 import type { SearchHit } from '../../types/api';
 import { buildTimestampLink } from '../../features/archive/format';
-import { buildPlayMatchesLink } from '../../features/search/moments';
+import { buildPlayMomentLink } from '../../features/search/moments';
 
 type MomentActionRowProps = {
   videoId: string;
@@ -44,7 +44,7 @@ export default function MomentActionRow({
       )}
       {query && (
         <Link
-          to={buildPlayMatchesLink(videoId, moment, query)}
+          to={buildPlayMomentLink(videoId, moment, query)}
           className="btn-ghost min-h-11 px-2 text-xs text-accent"
         >
           Play from here

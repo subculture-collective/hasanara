@@ -807,13 +807,22 @@ export default function VideoPage() {
     setMatchCursor(0);
   }, [matchIndices]);
 
+  // Runs once per link: a new layout mounts a new player but must not restart it.
+  const playsLinkedMoment = Boolean(video) && params.get('play') === 'moment';
   useEffect(() => {
-    if (params.get('play') !== 'matches' || matchIndices.length === 0 || !transcript) return;
+    if (playsLinkedMoment) playerRef.current?.seekTo(startSeconds, { play: true });
+  }, [playsLinkedMoment, startSeconds]);
+
+  useEffect(() => {
+    const play = params.get('play');
+    if (play !== 'matches' && play !== 'moment') return;
+    if (matchIndices.length === 0 || !transcript) return;
     const startMs = startMilliseconds;
     const startIndex = matchIndices.findIndex(
       (segId) => transcript.segments[segId - 1]?.start_ms >= startMs
     );
     setMatchCursor(startIndex >= 0 ? startIndex : 0);
+    if (play !== 'matches') return;
     setIsPlayingMatches(true);
     const segId = matchIndices[startIndex >= 0 ? startIndex : 0];
     const seg = transcript.segments[segId - 1];

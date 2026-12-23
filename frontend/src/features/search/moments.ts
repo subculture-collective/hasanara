@@ -17,12 +17,27 @@ export function buildQuoteText(
   return `“${plainTextFromSnippet(moment.snippet, moment.highlights)}”\n\n— ${title}, ${formatTimestamp(moment.start_ms)}\n${url}`;
 }
 
+/** Plays on from this moment. */
+export function buildPlayMomentLink(videoId: string, moment: SearchHit, query: string) {
+  return buildPlayLink(videoId, moment, query, 'moment');
+}
+
+/** Plays each match in turn, starting with this one. */
 export function buildPlayMatchesLink(videoId: string, moment: SearchHit, query: string) {
+  return buildPlayLink(videoId, moment, query, 'matches');
+}
+
+function buildPlayLink(
+  videoId: string,
+  moment: SearchHit,
+  query: string,
+  play: 'moment' | 'matches'
+) {
   const seconds = Math.floor(moment.start_ms / 1000);
   const params = new URLSearchParams({
     t: String(seconds),
     q: query,
-    play: 'matches',
+    play,
   });
   if (moment.start_ms % 1000 !== 0) params.set('t_ms', String(moment.start_ms));
   return `/v/${videoId}?${params.toString()}#${canonicalMomentId('whisper', moment.start_ms)}`;

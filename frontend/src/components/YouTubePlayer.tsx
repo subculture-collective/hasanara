@@ -84,7 +84,8 @@ export default forwardRef<YouTubePlayerHandle, Props>(function YouTubePlayer(
     setScriptError(null);
     pendingRangeRef.current = null;
     const initialStart = startRef.current;
-    pendingSeekRef.current = initialStart ? { seconds: initialStart, play: false } : null;
+    // Keep a request made before the player was ready, such as playing a linked moment.
+    pendingSeekRef.current ??= initialStart ? { seconds: initialStart, play: false } : null;
     void loadYouTubeApi()
       .then(() => {
         if (!active || !containerRef.current || !window.YT?.Player) return;
@@ -121,7 +122,7 @@ export default forwardRef<YouTubePlayerHandle, Props>(function YouTubePlayer(
   useEffect(() => {
     const changed = previousStartRef.current !== start;
     previousStartRef.current = start;
-    if (start || changed) pendingSeekRef.current = { seconds: start, play: false };
+    if (changed) pendingSeekRef.current = { seconds: start, play: false };
     if (ready && pendingRangeRef.current) {
       playerRef.current?.loadVideoById?.({ videoId, ...pendingRangeRef.current });
       pendingRangeRef.current = null;

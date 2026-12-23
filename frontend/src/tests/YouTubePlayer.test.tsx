@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import YouTubePlayer from '../components/YouTubePlayer';
-import { createRef } from 'react';
+import { createRef, StrictMode, useEffect, useRef } from 'react';
 import type { YouTubePlayerHandle } from '../components/YouTubePlayer';
 import { resetYouTubeApiForTests } from '../services/youtubeApi';
 
@@ -123,6 +123,27 @@ describe('YouTubePlayer', () => {
     await waitFor(() => {
       expect(mockPlayer.seekTo).toHaveBeenCalledWith(45, true);
     });
+  });
+
+  it('plays from the start time when asked before the player is ready', async () => {
+    // As on the video page: the player mounts once the video loads, then is asked to play.
+    function Page({ loaded }: { loaded: boolean }) {
+      const ref = useRef<YouTubePlayerHandle>(null);
+      useEffect(() => {
+        if (loaded) ref.current?.seekTo(45, { play: true });
+      }, [loaded]);
+      return loaded ? <YouTubePlayer ref={ref} videoId="test-video-id" start={45} /> : null;
+    }
+    const page = (loaded: boolean) => (
+      <StrictMode>
+        <Page loaded={loaded} />
+      </StrictMode>
+    );
+    const { rerender } = render(page(false));
+    rerender(page(true));
+
+    await waitFor(() => expect(mockPlayer.seekTo).toHaveBeenCalledWith(45, true));
+    expect(mockPlayer.playVideo).toHaveBeenCalledOnce();
   });
 
   it('does not seek when start is 0', async () => {

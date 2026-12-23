@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { SearchHit } from '../../types/api';
 import { formatTimestamp } from '../../features/archive/format';
 import { buildTimestampLink } from '../../features/archive/format';
-import { buildPlayMatchesLink } from '../../features/search/moments';
+import { buildPlayMomentLink } from '../../features/search/moments';
 import { Link } from 'react-router-dom';
 import { clusterNearbyMoments } from '../../features/search/clusters';
 import HighlightedSnippet from '../HighlightedSnippet';
@@ -60,7 +60,7 @@ export default function SearchMomentsList({
                 <Link
                   to={
                     query
-                      ? buildPlayMatchesLink(videoId, moment, query)
+                      ? buildPlayMomentLink(videoId, moment, query)
                       : buildTimestampLink(videoId, moment.start_ms, moment.source)
                   }
                   className="block rounded-lg hover:bg-surface-muted focus:bg-surface-muted"
