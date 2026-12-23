@@ -150,6 +150,12 @@ describe('SearchPage', () => {
       'href',
       '/v/video-1?t=12&q=rent&play=matches#moment-12000'
     );
+    // The result itself plays on from its moment instead of hopping between matches.
+    for (const name of ['Play cited moment at 00:00:12', 'Play from here'])
+      expect(screen.getByRole('link', { name })).toHaveAttribute(
+        'href',
+        '/v/video-1?t=12&q=rent&play=moment#moment-12000'
+      );
 
     expect(screen.getByRole('link', { name: 'gaza' })).toHaveAttribute('href', '/search?q=gaza');
     expect(screen.queryByRole('combobox', { name: 'Transcript' })).not.toBeInTheDocument();
