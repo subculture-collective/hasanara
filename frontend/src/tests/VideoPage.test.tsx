@@ -610,6 +610,123 @@ describe('VideoPage', () => {
     expect(playerMocks.seekTo).toHaveBeenCalledWith(18, { play: true });
   });
 
+  it('plays the chosen passage instead of returning to the search link that opened the page', async () => {
+    mockAuth();
+    mockEpisode({
+      video_id: 'video-1',
+      segments: [
+        { start_ms: 12_000, end_ms: 18_000, text: 'Earlier passage.' },
+        { start_ms: 60_000, end_ms: 66_000, text: 'First match.' },
+        { start_ms: 90_000, end_ms: 96_000, text: 'Second match.' },
+      ],
+    });
+    vi.spyOn(api, 'search').mockResolvedValue({
+      hits: [
+        { video_id: 'video-1', start_ms: 60_000, snippet: 'First match', highlights: [] },
+        { video_id: 'video-1', start_ms: 90_000, snippet: 'Second match', highlights: [] },
+      ],
+    } as never);
+    renderVideo('/v/video-1?t=60&q=match&play=matches');
+    await waitFor(() => expect(playerMocks.seekTo).toHaveBeenLastCalledWith(60, { play: true }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open paragraph at 00:00:12' }));
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: /^Play from here/ }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(playerMocks.seekTo).toHaveBeenLastCalledWith(12, { play: true });
+    expect(
+      screen.getByRole('button', { name: 'Play all matching transcript moments' })
+    ).toHaveTextContent('Play matches');
+  });
+
+  it('keeps the selected passage open while match playback moves on', async () => {
+    mockAuth();
+    mockEpisode();
+    vi.spyOn(api, 'search').mockResolvedValue({
+      hits: [
+        { video_id: 'video-1', start_ms: 12_000, snippet: 'First match', highlights: [] },
+        { video_id: 'video-1', start_ms: 18_000, snippet: 'Second match', highlights: [] },
+      ],
+    } as never);
+    renderVideo('/v/video-1?t=12&q=match&play=matches');
+    await waitFor(() => expect(playerMocks.seekTo).toHaveBeenLastCalledWith(12, { play: true }));
+
+    const passage = screen.getByRole('button', { name: 'Open paragraph at 00:00:12' });
+    fireEvent.click(passage);
+    vi.mocked(window.scrollTo).mockClear();
+    await waitFor(() => expect(playerMocks.seekTo).toHaveBeenLastCalledWith(18, { play: true }), {
+      timeout: 8_000,
+    });
+    expect(passage).toHaveAttribute('aria-expanded', 'true');
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  }, 10_000);
+
+  describe('after revealing a linked moment', () => {
+    const segments = Array.from({ length: 600 }, (_, index) => ({
+      start_ms: index * 10_000,
+      end_ms: (index + 1) * 10_000,
+      text: `Sentence ${index + 1}.`,
+    }));
+    const link = '/v/video-1?t=2500';
+
+    beforeEach(() => {
+      mockAuth();
+      mockEpisode({ video_id: 'video-1', source: 'whisper', segments });
+      window.location.hash = '#moment-2500000';
+    });
+
+    it('lets the reader move to other sections', async () => {
+      renderVideo(link);
+      expect(await screen.findByText('Section 3 of 7')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Next section' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next section' }));
+      expect(screen.getByText('Section 5 of 7')).toBeInTheDocument();
+    });
+
+    it('follows playback past the linked section', async () => {
+      renderVideo(link);
+      expect(await screen.findByText('Section 3 of 7')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Enable follow live' }));
+      playerMocks.getCurrentTime.mockReturnValue(5_000);
+      const label = await screen.findByText('Section 6 of 7');
+      const changes = vi.fn();
+      const observer = new MutationObserver(changes);
+      observer.observe(label, { characterData: true, childList: true, subtree: true });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+      observer.disconnect();
+      expect(changes).not.toHaveBeenCalled();
+      expect(label).toHaveTextContent('Section 6 of 7');
+      playerMocks.getCurrentTime.mockReturnValue(0);
+    });
+
+    it('keeps the linked moment mounted when chapters arrive after the transcript', async () => {
+      let resolveChapters: (value: object) => void = () => undefined;
+      vi.spyOn(api, 'getVideoChapters').mockReturnValue(
+        new Promise((resolve) => {
+          resolveChapters = resolve;
+        }) as never
+      );
+      renderVideo(link);
+      expect(await screen.findByText('Section 3 of 7')).toBeInTheDocument();
+      await act(async () => {
+        resolveChapters({
+          chapters: Array.from({ length: 20 }, (_, index) => ({
+            chapter_index: index,
+            start_ms: index * 100_000,
+            end_ms: (index + 1) * 100_000,
+            title: `Topic ${index + 1}`,
+            summary: '',
+            evidence: [],
+          })),
+        });
+      });
+      await waitFor(() => expect(screen.queryByText('Section 3 of 7')).not.toBeInTheDocument());
+      await waitFor(() => expect(document.getElementById('moment-2500000')).not.toBeNull());
+    });
+  });
+
   it('saves and removes authenticated transcript moments on the server', async () => {
     mockAuth({ id: 'user-1', email: 'reader@example.com', display_name: 'Reader' });
     mockEpisode();

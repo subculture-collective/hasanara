@@ -1,6 +1,6 @@
 import { useSite } from '../services/site';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import PassagePanel from '../components/video/PassagePanel';
 import { buildPassageLink, readPassageRange } from '../features/passages/range';
 import { HTTPError } from 'ky';
@@ -119,6 +119,7 @@ function topicCandidates(
 export default function VideoPage() {
   const site = useSite();
   const { videoId } = useParams();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [video, setVideo] = useState<VideoInfo | null>(null);
   const [videoStatus, setVideoStatus] = useState<'loading' | 'ready' | 'missing' | 'error'>(
@@ -162,6 +163,9 @@ export default function VideoPage() {
   const playerRef = useRef<YouTubePlayerHandle | null>(null);
   const layoutStart = useRef<number | null>(null);
   const autoFollowScrollTimeoutRef = useRef<number | null>(null);
+  // Set once the reader scrolls or picks a passage; the page then stays theirs
+  // until they ask to be taken somewhere again.
+  const readerMovedRef = useRef(false);
   const sheetDragStartRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -283,15 +287,18 @@ export default function VideoPage() {
   }, []);
   const transcriptQuery = useMemo(() => params.get('q') ?? '', [params]);
 
+  const markAutoScroll = useCallback(() => {
+    if (autoFollowScrollTimeoutRef.current != null) {
+      window.clearTimeout(autoFollowScrollTimeoutRef.current);
+    }
+    autoFollowScrollTimeoutRef.current = window.setTimeout(() => {
+      autoFollowScrollTimeoutRef.current = null;
+    }, 1000);
+  }, []);
   const scrollElementIntoView = useCallback(
     (element: Element | null, options?: ScrollIntoViewOptions) => {
       if (!element || params.has('end_ms')) return;
-      if (autoFollowScrollTimeoutRef.current != null) {
-        window.clearTimeout(autoFollowScrollTimeoutRef.current);
-      }
-      autoFollowScrollTimeoutRef.current = window.setTimeout(() => {
-        autoFollowScrollTimeoutRef.current = null;
-      }, 1000);
+      markAutoScroll();
       if (isMobileEpisode) {
         element.scrollIntoView(options ?? { behavior: 'smooth', block: 'center' });
         return;
@@ -311,7 +318,7 @@ export default function VideoPage() {
         behavior: options?.behavior ?? 'smooth',
       });
     },
-    [params, isMobileEpisode]
+    [params, isMobileEpisode, markAutoScroll]
   );
 
   const resumeAutoFollow = useCallback(() => {
@@ -471,30 +478,54 @@ export default function VideoPage() {
   }, [videoId]);
 
   // Reading past the last mounted section brings in the next one, so the
-  // transcript reads as one continuous document.
+  // transcript reads as one continuous document. While following playback, the
+  // playback position decides which sections are mounted instead.
   const continueReadingRef = useRef<HTMLDivElement | null>(null);
   const lastMountedChapter = mountedTranscriptChapters.at(-1) ?? 0;
   useEffect(() => {
     const element = continueReadingRef.current;
-    if (!element || typeof IntersectionObserver === 'undefined' || fullTranscript) return;
+    if (!element || typeof IntersectionObserver === 'undefined') return;
+    if (fullTranscript || autoFollowEnabled) return;
+    let retry: number | undefined;
+    const mountNext = () => {
+      // Swapping sections under a running scroll would land it in the wrong place.
+      if (autoFollowScrollTimeoutRef.current != null) {
+        retry = window.setTimeout(mountNext, 200);
+        return;
+      }
+      setActiveTranscriptChapter((current) =>
+        Math.min(transcriptChapters.length - 1, Math.max(current, lastMountedChapter))
+      );
+    };
     const observer = new IntersectionObserver(
       (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        setActiveTranscriptChapter((current) =>
-          Math.min(transcriptChapters.length - 1, Math.max(current, lastMountedChapter))
-        );
+        window.clearTimeout(retry);
+        if (entries.at(-1)?.isIntersecting) mountNext();
       },
       { rootMargin: '0px 0px 400px 0px' }
     );
     observer.observe(element);
-    return () => observer.disconnect();
-  }, [fullTranscript, lastMountedChapter, transcriptChapters.length, transcriptStatus]);
+    return () => {
+      window.clearTimeout(retry);
+      observer.disconnect();
+    };
+  }, [
+    autoFollowEnabled,
+    fullTranscript,
+    lastMountedChapter,
+    transcriptChapters.length,
+    transcriptStatus,
+  ]);
 
   useEffect(() => {
-    const unlockAutoFollow = () => setAutoFollowEnabled(false);
+    const unlockAutoFollow = () => {
+      readerMovedRef.current = true;
+      setAutoFollowEnabled(false);
+    };
+    // Layout shifts scroll too, so this alone does not mean the reader moved.
     const onScroll = () => {
       if (autoFollowScrollTimeoutRef.current != null) return;
-      unlockAutoFollow();
+      setAutoFollowEnabled(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) {
@@ -521,18 +552,57 @@ export default function VideoPage() {
   // Scroll/select by explicit hash first. The `t=` URL param is whole-second
   // precision, so using it first can select the previous paragraph for starts
   // like 12.8s. Hashes preserve the exact segment/block identity.
+  // Each link is revealed once. Mounting other sections afterwards (reading on,
+  // following playback) must not pull the reader back to it.
+  const revealedLinkRef = useRef<{
+    location: typeof location;
+    startMilliseconds: number;
+    transcript: TranscriptResponse | null;
+    chapters: VideoChapter[];
+  } | null>(null);
   useEffect(() => {
     const hash = window.location.hash;
+    const revealed = revealedLinkRef.current;
+    revealedLinkRef.current = { location, startMilliseconds, transcript, chapters };
+    if (
+      revealed?.transcript === transcript &&
+      revealed.chapters === chapters &&
+      (revealed.location === location ||
+        (!hash && revealed.startMilliseconds === startMilliseconds))
+    )
+      return;
+    const mountLinkedSegment = (segmentIndex: number) => {
+      const chapterIndex = chapterForSegment(transcriptChapters, segmentIndex);
+      if (mountedTranscriptChapters.includes(chapterIndex)) return false;
+      const mounting = mountSegmentChapter(segmentIndex);
+      // The target is not on the page yet; reveal it once its section is.
+      if (mounting) revealedLinkRef.current = null;
+      return mounting;
+    };
+    const reveal = (element: Element) => {
+      if (revealed?.transcript === transcript) {
+        scrollElementIntoView(element, { behavior: 'smooth', block: 'center' });
+        return;
+      }
+      // A newly mounted section has nothing to animate from, and web fonts can
+      // still reflow it: jump there, then align again once they have loaded.
+      const jump = () => scrollElementIntoView(element, { behavior: 'instant', block: 'center' });
+      readerMovedRef.current = false;
+      jump();
+      void document.fonts?.ready.then(() => {
+        if (element.isConnected && !readerMovedRef.current) jump();
+      });
+    };
     if (hash) {
       const canonicalMatch = hash.match(/^#moment-(?:(whisper|youtube|merged)-)?(\d+)$/);
       if (canonicalMatch && transcript) {
         const targetMs = Number(canonicalMatch[2]);
         const segIndex = transcript.segments.findIndex((seg) => seg.start_ms === targetMs);
         if (segIndex >= 0) {
-          if (mountSegmentChapter(segIndex)) return;
+          if (mountLinkedSegment(segIndex)) return;
           const target = document.getElementById(hash.slice(1));
           if (target) {
-            scrollElementIntoView(target, { behavior: 'smooth', block: 'center' });
+            reveal(target);
             setActiveSegId(segIndex + 1);
             setActiveSentenceId(null);
             if (canonicalMatch[1] || params.has('source')) normalizeMomentUrl(targetMs);
@@ -552,7 +622,7 @@ export default function VideoPage() {
         const sentenceId = sentenceSuffix
           ? `${block?.block_index}-${segId - 1}-s-${sentenceSuffix}`
           : null;
-        if (seg && mountSegmentChapter(segId - 1)) return;
+        if (seg && mountLinkedSegment(segId - 1)) return;
         const el = sentenceSuffix
           ? document.getElementById(`seg-${segId}-s-${sentenceSuffix}`)
           : null;
@@ -561,7 +631,7 @@ export default function VideoPage() {
           document.getElementById(`seg-${segId}`) ??
           (block ? document.getElementById(`block-${block.block_index}`) : null);
         if (seg && target) {
-          scrollElementIntoView(target, { behavior: 'smooth', block: 'center' });
+          reveal(target);
           setActiveSegId(segId);
           setActiveSentenceId(sentenceId);
           setActiveBlockIndex(block?.block_index ?? null);
@@ -575,10 +645,10 @@ export default function VideoPage() {
         const blockIndex = Number(blockMatch[1]);
         const block = transcript?.blocks?.find((candidate) => candidate.block_index === blockIndex);
         const firstSegment = block?.segment_ids[0];
-        if (firstSegment != null && mountSegmentChapter(firstSegment)) return;
+        if (firstSegment != null && mountLinkedSegment(firstSegment)) return;
         const el = document.getElementById(`block-${blockIndex}`);
         if (block && el) {
-          scrollElementIntoView(el, { behavior: 'smooth', block: 'center' });
+          reveal(el);
           setActiveSegId((block.segment_ids[0] ?? 0) + 1);
           setActiveSentenceId(null);
           setActiveBlockIndex(block.block_index);
@@ -588,7 +658,7 @@ export default function VideoPage() {
 
       const el = document.querySelector(hash);
       if (el) {
-        scrollElementIntoView(el, { behavior: 'smooth', block: 'center' });
+        reveal(el);
         return;
       }
     }
@@ -604,7 +674,7 @@ export default function VideoPage() {
         );
       }
       if (segIndex >= 0) {
-        if (mountSegmentChapter(segIndex)) return;
+        if (mountLinkedSegment(segIndex)) return;
         const block = transcript.blocks?.find((candidate) =>
           candidate.segment_ids.includes(segIndex)
         );
@@ -612,7 +682,7 @@ export default function VideoPage() {
           ? document.getElementById(`block-${block.block_index}`)
           : document.getElementById(`seg-${segIndex + 1}`);
         if (el) {
-          scrollElementIntoView(el, { behavior: 'smooth', block: 'center' });
+          reveal(el);
           setActiveSegId(segIndex + 1);
           setActiveSentenceId(null);
           setActiveBlockIndex(block?.block_index ?? null);
@@ -622,21 +692,33 @@ export default function VideoPage() {
       }
     }
   }, [
-    activeTranscriptChapter,
+    chapters,
+    location,
     mountSegmentChapter,
+    mountedTranscriptChapters,
     normalizeMomentUrl,
     params,
     scrollElementIntoView,
     startMilliseconds,
     transcript,
+    transcriptChapters,
   ]);
 
+  /**
+   * Seek and play. Picking a moment by hand ends match playback. `stayPut`
+   * leaves the page and its selection where they are.
+   */
   const jumpTo = useCallback(
-    (ms: number) => {
+    (ms: number, options?: { keepPlayingMatches?: boolean; stayPut?: boolean }) => {
+      if (!options?.keepPlayingMatches) setIsPlayingMatches(false);
+      if (options?.stayPut && revealedLinkRef.current)
+        revealedLinkRef.current.startMilliseconds = ms;
       const s = Math.floor(ms / 1000);
       setParams((prev: URLSearchParams) => {
         const p = new URLSearchParams(prev as unknown as string);
         p.delete('end_ms');
+        // `play=matches` starts playback for the link that carried it, not for this seek.
+        p.delete('play');
         p.set('t', String(s));
         if (ms % 1000 !== 0) p.set('t_ms', String(Math.max(0, Math.floor(ms))));
         else p.delete('t_ms');
@@ -650,7 +732,7 @@ export default function VideoPage() {
 
   // Selecting a passage opens its actions; playback starts only on request.
   function onClickSegment(_seg: Segment, id: number) {
-    mountSegmentChapter(id - 1);
+    readerMovedRef.current = true;
     setActiveSegId(id);
     setActiveSentenceId(null);
     setActiveBlockIndex(null);
@@ -659,11 +741,11 @@ export default function VideoPage() {
 
   function playFromSegment(seg: Segment, id: number) {
     onClickSegment(seg, id);
-    jumpTo(seg.start_ms);
+    jumpTo(seg.start_ms, { stayPut: true });
   }
 
   function onClickFormattedSentence(_segment: Segment, segIndex: number, sentenceId: string) {
-    mountSegmentChapter(segIndex - 1);
+    readerMovedRef.current = true;
     setActiveSegId(segIndex);
     setActiveSentenceId(sentenceId);
     const blockId = hasFormattedBlocks
@@ -681,7 +763,7 @@ export default function VideoPage() {
 
   function playFromSentence(segment: Segment, segIndex: number, sentenceId: string) {
     onClickFormattedSentence(segment, segIndex, sentenceId);
-    jumpTo(segment.start_ms);
+    jumpTo(segment.start_ms, { stayPut: true });
   }
 
   /** Select and reveal the passage containing `ms` without starting playback. */
@@ -705,6 +787,7 @@ export default function VideoPage() {
       const element =
         (block ? document.getElementById(`block-${block.block_index}`) : null) ??
         document.getElementById(`seg-${segIndex + 1}`);
+      markAutoScroll();
       element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 60);
   }
@@ -743,6 +826,7 @@ export default function VideoPage() {
   }, [matchIndices, params, startMilliseconds, transcript]);
   function gotoMatch(direction: 1 | -1) {
     if (matchIndices.length === 0) return;
+    readerMovedRef.current = false;
     const next = (matchCursor + direction + matchIndices.length) % matchIndices.length;
     setMatchCursor(next);
     const segId = matchIndices[next];
@@ -761,7 +845,7 @@ export default function VideoPage() {
     setActiveSentenceId(null);
     setActiveBlockIndex(blockId ?? null);
     const seg = transcript?.segments[segId - 1];
-    if (seg) jumpTo(seg.start_ms);
+    if (seg) jumpTo(seg.start_ms, { keepPlayingMatches: true });
   }
 
   useEffect(() => {
@@ -778,6 +862,11 @@ export default function VideoPage() {
       const next = matchCursor + 1;
       setMatchCursor(next);
       const nextSegId = matchIndices[next];
+      const nextSeg = transcript.segments[nextSegId - 1];
+      if (readerMovedRef.current) {
+        if (nextSeg) jumpTo(nextSeg.start_ms, { keepPlayingMatches: true, stayPut: true });
+        return;
+      }
       mountSegmentChapter(nextSegId - 1);
       const blockId = hasFormattedBlocks
         ? formattedBlocks.find((candidate) => candidate.segment_ids.includes(nextSegId - 1))
@@ -793,8 +882,7 @@ export default function VideoPage() {
       setActiveSegId(nextSegId);
       setActiveSentenceId(null);
       setActiveBlockIndex(blockId ?? null);
-      const nextSeg = transcript.segments[nextSegId - 1];
-      if (nextSeg) jumpTo(nextSeg.start_ms);
+      if (nextSeg) jumpTo(nextSeg.start_ms, { keepPlayingMatches: true });
     }, delay);
     return () => window.clearTimeout(timeout);
   }, [
@@ -917,6 +1005,7 @@ export default function VideoPage() {
   function highlightTopic(label: string) {
     const next = new URLSearchParams(params);
     next.set('q', label);
+    next.delete('play');
     setParams(next);
     setAutoFollowEnabled(false);
   }
@@ -1362,6 +1451,7 @@ export default function VideoPage() {
                             const next = new URLSearchParams(params);
                             if (value) next.set('q', value);
                             else next.delete('q');
+                            next.delete('play');
                             setParams(next);
                           }}
                         />
@@ -1398,7 +1488,10 @@ export default function VideoPage() {
                           <button
                             type="button"
                             className="toolbar-button"
-                            onClick={() => setIsPlayingMatches((value) => !value)}
+                            onClick={() => {
+                              readerMovedRef.current = false;
+                              setIsPlayingMatches((value) => !value);
+                            }}
                             aria-label="Play all matching transcript moments"
                           >
                             {isPlayingMatches ? 'Stop' : 'Play matches'}

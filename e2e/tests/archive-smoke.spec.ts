@@ -1846,6 +1846,83 @@ test("Explore quote lands in the readable viewport and Watch pins the player bet
   await expect(page.locator(".episode-topics .navigator")).toBeHidden();
 });
 
+test("a passage picked after following a search link stays put and plays from there", async ({
+  page,
+}) => {
+  const matchMs = 5250000;
+  const segments = Array.from({ length: 600 }, (_, index) => ({
+    start_ms: index * 15000,
+    end_ms: (index + 1) * 15000,
+    text: `Archive passage ${index}. Labor rights are worth discussing in detail.`,
+  }));
+  await page.addInitScript(() => {
+    const target = window as typeof window & {
+      YT: { Player: { prototype: { seekTo: (seconds: number) => void } } };
+      __seeks: number[];
+    };
+    target.__seeks = [];
+    target.YT.Player.prototype.seekTo = (seconds) => {
+      target.__seeks.push(seconds);
+    };
+  });
+  await page.route(`**/api/videos/${seededVideo.id}/transcript*`, (route) =>
+    route.fulfill({
+      json: { video_id: seededVideo.id, source: "whisper", segments, blocks: [] },
+    }),
+  );
+  await page.route("**/api/search?*", (route) =>
+    route.fulfill({
+      json: {
+        total: 1,
+        hits: [
+          {
+            id: 1,
+            video_id: seededVideo.id,
+            start_ms: matchMs,
+            end_ms: matchMs + 15000,
+            snippet: "Archive passage 350.",
+            highlights: [],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto(
+    `/v/${seededVideo.id}?t=${matchMs / 1000}&q=passage&play=matches#moment-${matchMs}`,
+  );
+  const seeks = () =>
+    page.evaluate(() => (window as typeof window & { __seeks: number[] }).__seeks);
+  await expect.poll(seeks).toContain(matchMs / 1000);
+  await expect(
+    page.getByRole("button", { name: "Open paragraph at 01:27:30" }),
+  ).toBeInViewport();
+
+  const section = page.locator(".transcript-sections [role=status]");
+  // In the section above the linked one, so selecting it once remounted sections.
+  const earlier = page.getByRole("button", {
+    name: "Open paragraph at 01:10:00",
+  });
+  await page.evaluate(() => window.dispatchEvent(new WheelEvent("wheel")));
+  await earlier.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300);
+  await earlier.click();
+  const label = await section.textContent();
+  const top = await earlier.evaluate((el) => el.getBoundingClientRect().top);
+
+  // A driver click may scroll the page to reach the button; a reader's does not.
+  await page
+    .getByRole("button", { name: /^Play from here/ })
+    .evaluate((el: HTMLElement) => el.click());
+  await page.waitForTimeout(1500);
+  expect((await seeks()).at(-1)).toBe(4200);
+  expect(await section.textContent()).toBe(label);
+  expect(
+    Math.abs(
+      (await earlier.evaluate((el) => el.getBoundingClientRect().top)) - top,
+    ),
+  ).toBeLessThan(4);
+});
+
 test("the compact navigation follows scrolling and Wire visibility persists", async ({
   page,
 }) => {
