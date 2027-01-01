@@ -20,10 +20,10 @@
     "pg": "^8.13.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^24.19.4",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
     "@types/pg": "^8.11.10",
     "typescript": "~5.9.3",
-    "tsx": "^4.19.2"
+    "tsx": "^4.23.18"
   }
 }
